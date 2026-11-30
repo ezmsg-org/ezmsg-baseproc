@@ -99,6 +99,15 @@ from .units import (
     get_base_transformer_type,
 )
 from .util.asio import CoroutineExecutionError, SyncToAsyncGeneratorWrapper, run_coroutine_sync
+from .util.clocksync import (
+    SteadyClockSync,
+    default_steady_clock_ns,
+    get_steady_clock_sync,
+    monotonic_to_steady,
+    monotonic_to_steady_ns,
+    steady_to_monotonic,
+    steady_to_monotonic_ns,
+)
 from .util.deprecation import (
     DEFAULT_REMOVAL,
     suppress_axis_deprecation,
@@ -243,4 +252,12 @@ __all__ = [
     "CounterSettings",
     "CounterTransformer",
     "CounterTransformerState",
+    # Steady clock synchronization
+    "SteadyClockSync",
+    "default_steady_clock_ns",
+    "get_steady_clock_sync",
+    "monotonic_to_steady",
+    "monotonic_to_steady_ns",
+    "steady_to_monotonic",
+    "steady_to_monotonic_ns",
 ]
