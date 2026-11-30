@@ -7,9 +7,9 @@ C++ ``std::chrono::steady_clock``, whereas ezmsg pipelines operate in Python's
 
 Whether those two clocks agree depends on the platform and Python version:
 
-* **Linux** and **Windows (Python >= 3.12)**: ``std::chrono::steady_clock`` and
+* **Linux** and **Windows (Python >= 3.13)**: ``std::chrono::steady_clock`` and
   ``time.monotonic()`` are backed by the same OS clock (``CLOCK_MONOTONIC`` on
-  Linux; ``QueryPerformanceCounter`` on Windows Python 3.12+). Conversion is an
+  Linux; ``QueryPerformanceCounter`` on Windows Python 3.13+). Conversion is an
   exact identity with zero overhead and zero drift.
 * **macOS**: libc++ ``std::chrono::steady_clock`` uses ``CLOCK_MONOTONIC_RAW``
   (``mach_continuous_time``, which advances during host sleep), while CPython's
@@ -18,7 +18,7 @@ Whether those two clocks agree depends on the platform and Python version:
   diverge by a step jump across host sleep. We calibrate once with a bracketed
   median and check a single cheap sample on every conversion to detect sleep
   immediately with no wake-up race window.
-* **Windows (Python < 3.12)**: ``time.monotonic()`` uses ``GetTickCount64()``
+* **Windows (Python < 3.13)**: ``time.monotonic()`` uses ``GetTickCount64()``
   (~15.625 ms coarse tick resolution, capable of slow drift relative to
   ``QueryPerformanceCounter``), while ``std::chrono::steady_clock`` and
   ``time.perf_counter()`` use ``QueryPerformanceCounter``. We align to
@@ -107,7 +107,7 @@ class _ClockSyncStrategy:
 
 
 class _IdentityClockSync(_ClockSyncStrategy):
-    """Zero-overhead identity mapping for Linux and Windows Python >= 3.12."""
+    """Zero-overhead identity mapping for Linux and Windows Python >= 3.13."""
 
     @property
     def offset_ns(self) -> int:
@@ -189,9 +189,9 @@ class _StepCalibratedClockSync(_ClockSyncStrategy):
 
 
 class _DriftingCoarseClockSync(_ClockSyncStrategy):
-    """Tick-edge-aligned linear drift estimator for Windows Python < 3.12.
+    """Tick-edge-aligned linear drift estimator for Windows Python < 3.13.
 
-    On Windows Python 3.10-3.11, ``time.monotonic()`` uses ``GetTickCount64()``
+    On Windows Python 3.10-3.12, ``time.monotonic()`` uses ``GetTickCount64()``
     (~15.625 ms tick resolution, capable of slow drift relative to
     ``QueryPerformanceCounter``). A naive burst measurement carries up to
     +/- 7.8 ms of quantization bias and drifts over long sessions.
@@ -413,6 +413,20 @@ class _DriftingCoarseClockSync(_ClockSyncStrategy):
         return (monotonic_s + off_ref_s - drift_rate * s_ref_s) / (1.0 - drift_rate)
 
 
+def _windows_monotonic_uses_qpc(platform: str, version_info: tuple[int, ...]) -> bool:
+    """Whether Windows ``time.monotonic()`` is backed by ``QueryPerformanceCounter``.
+
+    CPython switched Windows ``time.monotonic()`` from ``GetTickCount64()`` to
+    ``QueryPerformanceCounter()`` in Python 3.13 (gh-88494). When running on
+    Windows itself we inspect ``time.get_clock_info("monotonic").implementation``
+    directly; for synthetic platform/version arguments in tests we fall back to
+    the Python 3.13 version boundary.
+    """
+    if platform == sys.platform and version_info == sys.version_info:
+        return "QueryPerformanceCounter" in time.get_clock_info("monotonic").implementation
+    return version_info >= (3, 13)
+
+
 def _select_strategy(
     steady_clock_ns: ClockFn | None = None,
     monotonic_clock_ns: ClockFn = time.monotonic_ns,
@@ -423,12 +437,14 @@ def _select_strategy(
     n_samples: int = 21,
 ) -> _ClockSyncStrategy:
     """Choose the platform-appropriate clock synchronization strategy."""
-    if platform == "win32" and version_info < (3, 12):
+    if platform == "win32" and not _windows_monotonic_uses_qpc(platform, version_info):
         clock_fn = steady_clock_ns if steady_clock_ns is not None else time.perf_counter_ns
         return _DriftingCoarseClockSync(clock_fn, monotonic_clock_ns)
 
     if steady_clock_ns is None:
-        if platform.startswith("linux") or (platform == "win32" and version_info >= (3, 12)):
+        if platform.startswith("linux") or (
+            platform == "win32" and _windows_monotonic_uses_qpc(platform, version_info)
+        ):
             return _IdentityClockSync()
         if platform == "darwin":
             return _StepCalibratedClockSync(
@@ -447,7 +463,7 @@ def _select_strategy(
             )
         return _IdentityClockSync()
 
-    # Explicit custom steady_clock_ns provided on Linux / macOS / Windows Py >= 3.12.
+    # Explicit custom steady_clock_ns provided on Linux / macOS / Windows Py >= 3.13.
     return _StepCalibratedClockSync(
         steady_clock_ns,
         monotonic_clock_ns,
@@ -461,9 +477,9 @@ class SteadyClockSync:
 
     Automatically selects the minimal platform-appropriate synchronization strategy:
 
-    * **Linux** and **Windows (Python >= 3.12)**: zero-overhead identity.
+    * **Linux** and **Windows (Python >= 3.13)**: zero-overhead identity.
     * **macOS**: bracketed median offset with per-call sleep-jump detection.
-    * **Windows (Python < 3.12)**: tick-edge-aligned linear drift tracking.
+    * **Windows (Python < 3.13)**: tick-edge-aligned linear drift tracking.
 
     Offset convention::
 

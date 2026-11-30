@@ -33,12 +33,12 @@ def test_strategy_selection_linux():
     assert isinstance(strat, _IdentityClockSync)
 
 
-def test_strategy_selection_windows_py312_plus():
-    strat = _select_strategy(platform="win32", version_info=(3, 12, 0))
+def test_strategy_selection_windows_py313_plus():
+    strat = _select_strategy(platform="win32", version_info=(3, 13, 0))
     assert isinstance(strat, _IdentityClockSync)
 
-    strat_313 = _select_strategy(platform="win32", version_info=(3, 13, 1))
-    assert isinstance(strat_313, _IdentityClockSync)
+    strat_314 = _select_strategy(platform="win32", version_info=(3, 14, 0))
+    assert isinstance(strat_314, _IdentityClockSync)
 
 
 def test_strategy_selection_macos():
@@ -53,7 +53,8 @@ def test_strategy_selection_macos():
     assert isinstance(strat, _StepCalibratedClockSync)
 
 
-def test_strategy_selection_windows_pre312():
+@pytest.mark.parametrize("version_info", [(3, 10, 15), (3, 11, 9), (3, 12, 10)])
+def test_strategy_selection_windows_pre313(version_info: tuple[int, ...]):
     now = [100_000_000_000]
     quantum = 15_625_000
 
@@ -68,7 +69,7 @@ def test_strategy_selection_windows_pre312():
         steady_clock_ns=steady,
         monotonic_clock_ns=mono,
         platform="win32",
-        version_info=(3, 11, 9),
+        version_info=version_info,
     )
     assert isinstance(strat, _DriftingCoarseClockSync)
 
