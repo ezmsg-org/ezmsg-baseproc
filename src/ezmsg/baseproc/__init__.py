@@ -133,6 +133,7 @@ from .util.profile import profile_method, profile_subpub
 from .util.segment import SegmentTracker, end_of_stream, find_gaps
 from .util.streamdim import (
     STREAMING_DIMS,
+    guess_stream_dim,
     resolve_configured_stream_dim,
     resolve_feature_dim,
     resolve_stream_dim,
@@ -219,6 +220,7 @@ __all__ = [
     "resolve_feature_dim",
     "resolve_stream_dim",
     "resolve_transform_dim",
+    "guess_stream_dim",
     "suppress_axis_deprecation",
     "warn_axis_deprecated",
     # Pipeline settings producer

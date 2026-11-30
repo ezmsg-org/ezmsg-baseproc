@@ -39,8 +39,9 @@ def transposed(n_ch=3, n_time=8, stream_dim="time"):
     )
 
 
-def windowed(n_win=4, n_time=8, n_ch=3):
+def windowed(n_win=4, n_time=8, n_ch=3, stream_dim="win"):
     """``(win, time, ch)``: ``win`` accumulates, ``time`` is within-window."""
+    kwargs = {"stream_dim": stream_dim} if stream_dim else {}
     return AxisArray(
         np.zeros((n_win, n_time, n_ch), dtype=float),
         dims=["win", "time", "ch"],
@@ -50,7 +51,7 @@ def windowed(n_win=4, n_time=8, n_ch=3):
             "ch": _ch_axis(n_ch),
         },
         key="dev",
-        stream_dim="win",
+        **kwargs,
     )
 
 
@@ -77,9 +78,14 @@ class TestResolveStreamDim:
     def test_an_undeclared_stream_dim_falls_back_to_streaming_dims(self):
         assert resolve_stream_dim(transposed(stream_dim=None)) == "time"
 
+    def test_an_undeclared_windowed_stream_guesses_the_outer_seconds_axis(self):
+        """Both ``win`` and ``time`` are in seconds; the outer one is what grows."""
+        assert resolve_stream_dim(windowed(stream_dim=None)) == "win"
+
     def test_the_streaming_dims_fallback_is_configurable(self):
-        msg = windowed()
-        object.__setattr__(msg, "stream_dim", None)
+        """With no axis in seconds, the guess falls back to *streaming_dims* by name."""
+        msg = AxisArray(np.zeros((4, 8)), dims=["win", "time"], key="dev")
+        assert resolve_stream_dim(msg) == "time"
         assert resolve_stream_dim(msg, ("win",)) == "win"
 
     def test_dims_zero_is_the_last_resort_only(self):
@@ -121,6 +127,10 @@ class TestResolveTransformDim:
 
     def test_it_holds_under_transposition(self):
         assert resolve_transform_dim(transposed()) == "time"
+
+    def test_an_undeclared_windowed_message_still_transforms_within_the_window(self):
+        """ezmsg-baseproc#24: guessing ``time`` as the stream dim made this pick ``win``."""
+        assert resolve_transform_dim(windowed(stream_dim=None)) == "time"
 
 
 class TestResolveConfiguredStreamDim:

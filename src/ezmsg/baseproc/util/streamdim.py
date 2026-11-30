@@ -30,6 +30,7 @@ from ezmsg.util.messages.axisarray import AxisArray
 
 __all__ = [
     "STREAMING_DIMS",
+    "guess_stream_dim",
     "resolve_configured_stream_dim",
     "resolve_feature_dim",
     "resolve_stream_dim",
@@ -53,19 +54,36 @@ def resolve_stream_dim(message: AxisArray, streaming_dims: typing.Iterable[str] 
 
     The producer renamed the dims and so is the only party that reliably knows
     which one grows; ``message.stream_dim`` is that declaration. When a producer
-    is silent, *streaming_dims* supplies the guess -- ``("time",)`` is right for
-    a raw signal and wrong downstream of a windowing stage, where the message is
-    ``(win, time, ch)`` and ``win`` is what grows.
+    is silent, the guess is the outermost dimension whose axis has ``unit="s"``:
+    ``time`` on a raw signal, and ``win`` downstream of a windowing stage, where
+    the message is ``(win, time, ch)`` and both axes are in seconds. Failing that,
+    *streaming_dims* supplies the guess by name.
 
     ``dims[0]`` is the last resort only. It is a position, not a meaning, and it
     breaks under :meth:`~ezmsg.util.messages.axisarray.AxisArray.transpose`.
     """
     if message.stream_dim is not None:
         return message.stream_dim
-    for name in streaming_dims:
-        if name in message.dims:
+    guess = guess_stream_dim(message, streaming_dims)
+    return message.dims[0] if guess is None else guess
+
+
+def guess_stream_dim(message: AxisArray, streaming_dims: typing.Iterable[str] = STREAMING_DIMS) -> str | None:
+    """The stream dimension of a message that declares none, or None if nothing qualifies.
+
+    The outermost dimension whose axis has ``unit="s"``, else the first of
+    *streaming_dims* present. Shared by :func:`resolve_stream_dim` and the reset
+    hash so the two cannot disagree; the hash has no use for the ``dims[0]``
+    last resort, since excluding an arbitrary dimension would hide its changes.
+    """
+    dims, axes = message.dims, message.axes
+    for name in dims:
+        if getattr(axes.get(name), "unit", None) == "s":
             return name
-    return message.dims[0]
+    for name in streaming_dims:
+        if name in dims:
+            return name
+    return None
 
 
 def resolve_configured_stream_dim(

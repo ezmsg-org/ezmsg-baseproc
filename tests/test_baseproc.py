@@ -1447,6 +1447,25 @@ class TestMessageHashDefault:
 
         assert self._resets(self.Probe(), [spectrum() for _ in range(3)]) == [0]
 
+    def test_fallback_on_undeclared_windows_follows_win(self):
+        """Undeclared `(win, time, ch)`: the hash must exclude `win`, as `resolve_stream_dim`
+        does, or a varying window count (and the moving `win` offset) resets every message."""
+        import numpy as np
+
+        def windows(n_win, offset):
+            return AxisArray(
+                np.zeros((n_win, 10, 2)),
+                dims=["win", "time", "ch"],
+                axes={
+                    "win": AxisArray.TimeAxis(fs=10.0, offset=offset),
+                    "time": AxisArray.TimeAxis(fs=100.0),
+                    "ch": AxisArray.CoordinateAxis(data=np.array(["c0", "c1"]), dims=["ch"]),
+                },
+                key="dev",
+            )
+
+        assert self._resets(self.Probe(), [windows(n, i) for i, n in enumerate((3, 1, 4))]) == [0]
+
     def test_non_axisarray_message_resets_once(self):
         """Processors on other message types keep their previous behaviour."""
         proc = self.Probe()
