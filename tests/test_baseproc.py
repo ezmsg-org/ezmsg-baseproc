@@ -3,6 +3,7 @@
 import asyncio
 import dataclasses
 import pickle
+import typing
 from types import NoneType
 from typing import Any
 
@@ -931,6 +932,35 @@ def test_composite_async_calls_plain_callable_child():
     assert proc(msg).dims == ["time", "ch"]
     assert asyncio.run(proc.__acall__(msg)).dims == ["time", "ch"]
     assert asyncio.run(proc.aflush(msg)).dims == ["time", "ch"]
+
+
+def _legacy_increment() -> typing.Generator[int, int, None]:
+    # Module level: the composite looks the generator function up in its frame's globals for type hints.
+    y = 0
+    while True:
+        x = yield y
+        y = x + 1
+
+
+@dataclasses.dataclass
+class _GenSettings:
+    k: int = 0
+
+
+class _LegacyGeneratorComposite(CompositeProcessor[_GenSettings, int, int]):
+    @staticmethod
+    def _initialize_processors(settings):
+        return {"gen": _legacy_increment()}
+
+
+def test_composite_legacy_generator_child_works_on_the_sync_path():
+    """ezmsg-baseproc#23: SyncToAsyncGeneratorWrapper forwards ``send`` to the generator."""
+    proc = _LegacyGeneratorComposite(_GenSettings())
+    assert proc(1) == 2
+    assert proc.flush(2) == 3
+    assert asyncio.run(proc.asend(3)) == 4
+    proc.update_settings(_GenSettings(k=1))  # rebuilds the child
+    assert proc(4) == 5
 
 
 class TestCompositeProcessor:
