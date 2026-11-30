@@ -2,6 +2,7 @@
 
 import dataclasses
 
+import numpy as np
 import pytest
 
 from ezmsg.baseproc import (
@@ -12,6 +13,7 @@ from ezmsg.baseproc import (
     CompositeProcessor,
     processor_state,
 )
+from ezmsg.baseproc.processor import _changed_settings_fields
 
 
 @dataclasses.dataclass
@@ -346,3 +348,51 @@ class TestCompositeUpdateSettings:
         assert comp._procs["stage1"] is stage1_before
         assert stage1_before.settings.window_size == 10  # child untouched
         assert comp.settings.stage1_window == 999  # composite did rebind
+
+
+@dataclasses.dataclass
+class ArrSettings:
+    weights: np.ndarray
+    k: int = 0
+
+
+@dataclasses.dataclass
+class NestedArrSettings:
+    inner: ArrSettings
+
+
+class TestArrayValuedSettings:
+    """ezmsg-baseproc#22: `!=` on arrays is elementwise, so it cannot be a truth value."""
+
+    @pytest.mark.parametrize(
+        "new, changed",
+        [
+            (np.eye(3), {"weights"}),  # different shape
+            (np.eye(2) * 2, {"weights"}),  # same shape, different values
+            (np.eye(2), set()),  # equal copy
+        ],
+    )
+    def test_array_fields_compare_by_value(self, new, changed):
+        assert _changed_settings_fields(ArrSettings(np.eye(2)), ArrSettings(new)) == changed
+
+    def test_same_array_object_is_unchanged_even_with_nan(self):
+        old = ArrSettings(np.full(2, np.nan))
+        assert _changed_settings_fields(old, dataclasses.replace(old, k=1)) == {"k"}
+
+    def test_uncomparable_nested_arrays_count_as_changed(self):
+        old, new = NestedArrSettings(ArrSettings(np.eye(2))), NestedArrSettings(ArrSettings(np.eye(2)))
+        assert _changed_settings_fields(old, new) == {"inner"}
+
+    def test_update_settings_with_reshaped_array_requests_reset(self):
+        class Proc(BaseStatefulProcessor[ArrSettings, MsgA, MsgB, UpdState]):
+            def _reset_state(self, message: MsgA) -> None:
+                self._state.resets += 1
+
+            def _process(self, message: MsgA) -> MsgB:
+                return MsgB()
+
+        proc = Proc(settings=ArrSettings(np.eye(2)))
+        proc(MsgA())
+        proc.update_settings(ArrSettings(np.eye(3)))
+        proc(MsgA())
+        assert proc.state.resets == 2
