@@ -4,14 +4,28 @@ import dataclasses
 import typing
 from abc import ABC, abstractmethod
 
+import numpy as np
+
 from .protocols import MessageInType, MessageOutType, SettingsType
 from .util.asio import run_coroutine_sync
 from .util.typeresolution import resolve_typevar
 
 
+def _differs(a: typing.Any, b: typing.Any) -> bool:
+    if a is b:
+        return False
+    try:
+        return bool(a != b)
+    except ValueError:  # array-valued: `!=` is elementwise
+        try:
+            return not np.array_equal(a, b)
+        except ValueError:
+            return True  # e.g. a nested dataclass holding arrays; resetting is the safe default
+
+
 def _changed_settings_fields(old: typing.Any, new: typing.Any) -> set[str]:
     """Return field names whose values differ between two settings instances."""
-    return {f.name for f in dataclasses.fields(new) if getattr(old, f.name) != getattr(new, f.name)}
+    return {f.name for f in dataclasses.fields(new) if _differs(getattr(old, f.name), getattr(new, f.name))}
 
 
 def _get_base_processor_settings_type(cls: type) -> type:

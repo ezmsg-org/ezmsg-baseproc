@@ -17,6 +17,7 @@ from .protocols import MessageInType, MessageOutType, SettingsType, StateType
 from .util.asio import run_coroutine_sync
 from .util.message import is_sample_message
 from .util.streamdim import STREAMING_DIMS as _STREAMING_DIMS
+from .util.streamdim import guess_stream_dim
 from .util.typeresolution import resolve_typevar
 
 logger = logging.getLogger(__name__)
@@ -101,7 +102,7 @@ class Stateful(ABC, typing.Generic[StateType]):
         along, the coordinate values on those dimensions, and the gain and
         offset of any linear axis among them. For a message that does not
         declare :attr:`~ezmsg.util.messages.axisarray.AxisArray.stream_dim` the
-        streaming dimension falls back to :attr:`STREAMING_DIMS`.
+        streaming dimension is guessed as :func:`~ezmsg.baseproc.resolve_stream_dim` does.
 
         Override only to *narrow* the default: to veto resets on id changes the
         state genuinely does not depend on, e.g. a processor whose state does
@@ -156,8 +157,8 @@ class Stateful(ABC, typing.Generic[StateType]):
         come out dominated by the old ones' history.
 
         The stream dimension is ``message.stream_dim`` when declared, else
-        :attr:`STREAMING_DIMS`. Naming a dimension the message does not have is
-        harmless -- nothing matches, so nothing is excluded.
+        :func:`~ezmsg.baseproc.guess_stream_dim`. When nothing qualifies, nothing
+        is excluded.
 
         Non-``AxisArray`` messages hash to a constant, giving the same
         reset-once-then-never behaviour those processors had before.
@@ -176,11 +177,8 @@ class Stateful(ABC, typing.Generic[StateType]):
         # knows which one grows; fall back to the class default when it is silent.
         stream_dim = message.stream_dim
         if stream_dim is None:
-            exclude = self.STREAMING_DIMS if exclude_dims is None else (*self.STREAMING_DIMS, *exclude_dims)
-        elif exclude_dims is None:
-            exclude = (stream_dim,)
-        else:
-            exclude = (stream_dim, *exclude_dims)
+            stream_dim = guess_stream_dim(message, self.STREAMING_DIMS)
+        exclude = (stream_dim,) if exclude_dims is None else (stream_dim, *exclude_dims)
 
         # Hoisted out of the loop: this runs on every message of a stream that
         # does not declare config_id, so the repeated attribute lookups are
