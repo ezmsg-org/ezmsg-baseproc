@@ -278,6 +278,7 @@ class BaseStatefulProcessor(
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
         self._hash = -1
+        self._reset_requests = 0
         self._segment: int | None = None
         state_type = self.__class__.get_state_type()
         self._state: StateType = state_type()
@@ -286,7 +287,10 @@ class BaseStatefulProcessor(
     def _request_reset(self) -> None:
         # Invalidate the hash so the next __call__ / __acall__ triggers
         # _reset_state(message) even if the message metadata hasn't changed.
+        # Counted, so a request made while an async reset is awaited (a settings
+        # update arriving mid-reset) is not erased when that reset finishes.
         self._hash = -1
+        self._reset_requests += 1
 
     @abstractmethod
     def _reset_state(self, message: typing.Any) -> None:
@@ -373,8 +377,12 @@ class BaseStatefulProcessor(
         if config_id != self._config_id or not config_id or self._hash == -1:
             msg_hash = self._changed_hash(message, config_id)
         if msg_hash is not None:
+            requests = self._reset_requests
             await self._areset_state(message)
-            self._hash = msg_hash
+            # A reset requested during the await was for settings this one may
+            # not have seen; leave the hash invalid so the next message resets again.
+            if self._reset_requests == requests:
+                self._hash = msg_hash
             self._verify_pending = True
         elif segment != self._segment:
             await self._areset_segment(message)
@@ -468,12 +476,15 @@ class BaseStatefulProducer(
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)  # .settings
         self._hash = -1
+        self._reset_requests = 0
         state_type = self.__class__.get_state_type()
         self._state: StateType = state_type()
 
     def _request_reset(self) -> None:
-        # Force the next __acall__ back into the uninitialized branch.
+        # Force the next __acall__ back into the uninitialized branch. Counted for
+        # the same reason as BaseStatefulProcessor._request_reset.
         self._hash = -1
+        self._reset_requests += 1
 
     @abstractmethod
     def _reset_state(self) -> None:
@@ -491,8 +502,10 @@ class BaseStatefulProducer(
 
     async def __acall__(self) -> MessageOutType:
         if self._hash == -1:
+            requests = self._reset_requests
             await self._areset_state()
-            self._hash = 0
+            if self._reset_requests == requests:
+                self._hash = 0
         return await self._produce()
 
     def stateful_op(
