@@ -396,3 +396,50 @@ class TestArrayValuedSettings:
         proc.update_settings(ArrSettings(np.eye(3)))
         proc(MsgA())
         assert proc.state.resets == 2
+
+
+class TestResetRequestedDuringAsyncReset:
+    """A settings update can land while an async ``_areset_state`` is awaited (a
+    slow file open, say). The reset it requests must not be erased when the
+    in-flight one finishes, or the processor runs on with state built for the
+    old settings."""
+
+    @pytest.mark.asyncio
+    async def test_stateful_processor_resets_again(self):
+        import asyncio
+
+        gate = asyncio.Event()
+
+        class SlowReset(StatefulProc):
+            async def _areset_state(self, message):
+                await gate.wait()
+                self._reset_state(message)
+
+        proc = SlowReset(settings=UpdSettings(window_size=100))
+        first = asyncio.ensure_future(proc.__acall__(MsgA()))
+        await asyncio.sleep(0)
+        proc.update_settings(UpdSettings(window_size=200))  # arrives mid-reset
+        gate.set()
+        await first
+        await proc.__acall__(MsgA())
+        assert proc.state.resets == 2
+
+    @pytest.mark.asyncio
+    async def test_stateful_producer_resets_again(self):
+        import asyncio
+
+        gate = asyncio.Event()
+
+        class SlowReset(StatefulProducer):
+            async def _areset_state(self):
+                await gate.wait()
+                self._reset_state()
+
+        prod = SlowReset(settings=UpdSettings(window_size=100))
+        first = asyncio.ensure_future(prod.__acall__())
+        await asyncio.sleep(0)
+        prod.update_settings(UpdSettings(window_size=200))
+        gate.set()
+        await first
+        await prod.__acall__()
+        assert prod.state.resets == 2
