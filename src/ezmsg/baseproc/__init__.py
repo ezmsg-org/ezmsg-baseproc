@@ -6,6 +6,12 @@ signal processing pipelines in ezmsg.
 """
 
 from .__version__ import __version__ as __version__
+from .branch import (
+    BaseBranchSwitch,
+    BranchSwitch,
+    BranchSwitchSettings,
+    BranchSwitchState,
+)
 
 # Clock and Counter
 from .clock import (
@@ -246,6 +252,10 @@ __all__ = [
     "check_message_type_compatibility",
     "resolve_typevar",
     # Clock and Counter
+    "BaseBranchSwitch",
+    "BranchSwitch",
+    "BranchSwitchSettings",
+    "BranchSwitchState",
     "Clock",
     "ClockProducer",
     "ClockSettings",
